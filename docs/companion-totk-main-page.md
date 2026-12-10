@@ -67,7 +67,7 @@ nothing showed that the pause menu was open.
 |---|---|---|
 | 1240 × 1080 fixed grid | Same grid, scaled uniformly to fit (`READY_W`/`READY_H`) on landscape screens 0.9–2.0 wide and at least 480 px tall | Kept. Portrait phones and small panels keep the responsive Adventure layout |
 | Page tabs | None on the main page; the command bar leads away. Inventory and Map keep their tabs | Kept from BotW |
-| Round minimap, Link centred, north up, `N` badge | Same, with TotK's map tiles on the player's layer (Surface, Sky, Depths). A tap opens the Map page | Kept. The tap is TotK's |
+| Round minimap, Link centred, north up, `N` badge | Same, with TotK's map tiles on the player's layer (Surface, Sky, Depths). A tap opens the Map page | Kept. The tap is TotK's. Since 2026-12-10 the shrines found show on it as on BotW's (convergence C83) |
 | Stamina ring | None | TotK reads stamina capacity, not current stamina (ledger L09) |
 | Dials: orbs / shrines / sensor / temperature | Poes / stamina wheels (+ extra in gold) / nearest shrine or Lightroot distance / battery cells (+ extra) | Same slots and look, filled with what TotK reads. The sensor slot keeps its job |
 | Sensor tap: *Nearest shrine* compass card | Same card: *Nearest shrine* (*Nearest Lightroot* in the Depths), the shrine's name, an arrow and the distance. Tap closes | Kept, from the map markers in the prepared art. No new native value |

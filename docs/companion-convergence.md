@@ -129,7 +129,7 @@ layers. None of it is game art.
 
 ## 4. Difference ledger
 
-**82 differences** were found. For each one, the TotK Eden Duo page takes BotW's look and behaviour unless the row
+**83 differences** were found. For each one, the TotK Eden Duo page takes BotW's look and behaviour unless the row
 says otherwise. Nothing in the BotW package needs to change, except where a row says BotW changes.
 
 **Ready (main page).**
@@ -200,6 +200,7 @@ says otherwise. Nothing in the BotW package needs to change, except where a row 
 | C52 | Filters | Shrines, Towers, Settlements, Koroks, Horse, Last death, ON/OFF | none | Same list with TotK's (Lightroots, Shrines, Towers, Settlements, Koroks…) | Same |
 | C53 | Gestures | drag and pinch, warp confirm | drag, pinch, *Recenter* | Same as BotW. *Recenter* is the Duo map's follow | Same |
 | C54 | Unavailable | *Map unavailable in this area* | — | Same text | Same |
+| C83 | Shrines on the maps (owner, 2026-12-10) | the shrines found (the game's own map record: seen) on the minimap (24 nearest) and the Map page: halo, frame and core, 58 px; frame blue once the travel gate is on, core blue once completed, orange before; a tap opens a card: name, state (*Discovered*, *Travel gate activated*, *Completed*), Travel, Cancel | none | The same markers, sizes, tints and card, from the player's files: where (`MainField.locationarea` Shrine rows), which layer (the game's layer rule; none in the Depths), the name (`LocationMsg/Location.msbt`), the state (`DungeonState.DungeonNNN`: found = Open, Enter, Clear). Frame and core turn blue together on Clear: the game's own icon has those two colours, and a TotK shrine's travel point comes with finding it. Card: *Discovered*, *Entered*, *Completed*; no Travel. BotW shows its card's state line too (it was hidden upstream; local change) | Same |
 
 **Quest, Trackers.**
 
@@ -251,8 +252,8 @@ says otherwise. Nothing in the BotW package needs to change, except where a row 
 
 **Headline:**
 
-- **82 differences.**
-- **54 resolve to "Same":** the TotK package copies BotW, or both already agree.
+- **83 differences.**
+- **55 resolve to "Same":** the TotK package copies BotW, or both already agree.
 - **4 are declared identity:**
   - the teal accent;
   - the *Purah Pad* name;

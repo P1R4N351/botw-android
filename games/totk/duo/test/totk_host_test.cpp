@@ -16,7 +16,9 @@
 //          actions (item actions through a fake runtime: DuoPort ABI 3 functions standing in for companion_actions.c),
 //          actions-off (the same taps with no action functions, as in Eden Duo: every action shown disabled),
 //          actions-errors (the fake runtime answers busy, refused now, unsupported, then a request that ends refused
-//          "itemMoved" and one that ends failed "timeout": the page's result line and reason for each)
+//          "itemMoved" and one that ends failed "timeout": the page's result line and reason for each),
+//          shrines (the found shrines on the minimap and the Map page; a tap on one opens its card, Cancel closes it,
+//          the Sky layer shows the Sky's shrine and the Depths none; needs the location table in the romfs folder)
 // Besides the pages, the common state the host hands to the port (duo_state.h, Tears of the Kingdom's table) is
 // checked against the fixture: status, in game, menu and hearts.
 #include <atomic>
@@ -289,10 +291,18 @@ void BuildGame(uint8_t* main, const Scene& sc) {
     SetInt("PlayerStatus.BreakLife", 12); SetInt("PlayerStatus.CurrentRupee", 12845); SetInt("PlayerStatus.CurrentMamo", 238);
     SetFloat("PlayerStatus.MaxStamina", 2500); SetFloat("PlayerStatus.ExtraStamina", 500);
     SetFloat("PlayerStatus.Stamina", 1400); SetBool("PlayerStatus.IsTired", 0);   // 56 %: the ring shows
-    for (int i = 0; i < 152; ++i) {   // 27 shrines found: 20 cleared, 4 entered, 3 open; the rest hidden or seen
+    // 27 shrines found: 20 cleared, 4 entered, 3 open; the rest there but not found (Appear) or not there (Hidden).
+    // Round Link (-254, -1102), from the player's location table: 010 (101 m) cleared, 046 (476 m) entered, 133 (563 m)
+    // open, 136 (652 m) not found, 123 (863 m) cleared, past the minimap's window; 082 is open, in the Sky.
+    for (int i = 0; i < 152; ++i) {
         char f[64];
         std::snprintf(f, sizeof f, "DungeonState.Dungeon%03d", i);
-        SetEnum(f, i < 20 ? "Clear" : i < 24 ? "Enter" : i < 27 ? "Open" : i < 40 ? "Appear" : "Hidden");
+        const char* st = i < 19 || i == 123                    ? "Clear"
+                         : (i >= 20 && i < 23) || i == 46      ? "Enter"
+                         : i == 24 || i == 133 || i == 82      ? "Open"
+                         : (i >= 19 && i < 40) || i == 136     ? "Appear"
+                                                               : "Hidden";
+        SetEnum(f, st);
     }
     SetFloat("PlayerStatus.MaxEnergy", 1800); SetFloat("PlayerStatus.ExtraEnergy", 300);
     SetEnum("PlayerStatus.CurrentSpecialPower", "UltraHand"); SetEnum("MapData.CurrentLayer", sc.layer);
@@ -489,7 +499,8 @@ int main(int argc, char** argv) {
         port.request = FakeRequestOne;
         port.result = FakeResult;
     }
-    if (actions || actions_off || sc.want_layer >= 0) Duo::TestWatch("totk.");
+    const bool shrines = sc.name == "shrines";
+    if (actions || actions_off || shrines || sc.want_layer >= 0) Duo::TestWatch("totk.");
     if (!duo_host_start(&port)) return 1;
     Duo::SetSurfaceSize(1240, 1080, true);
     std::vector<uint32_t> latest;
@@ -505,6 +516,36 @@ int main(int argc, char** argv) {
         Tap(1164, 60, latest, w, h); Run(30, latest, w, h);   // Back to the main page
         Tap(747, 1008, latest, w, h); Run(150, latest, w, h); // command bar: Map
         ok &= Save(out + "-map.png", latest, w, h);
+    }
+    if (shrines) {   // the shrines (owner, 2026-12-10): Breath of the Wild's landmark markers and card
+        // the minimap: the found shrines within its window, nearest first (010 cleared, 046 entered, 133 open)
+        ok &= Expect("totk.map.poi.valid", "1");
+        ok &= Expect("totk.map.ready.poi.0.kind_shrine", "2") && Expect("totk.map.ready.poi.1.kind_shrine", "2") &&
+              Expect("totk.map.ready.poi.2.kind_shrine", "2") && Expect("totk.map.ready.poi.3.kind_shrine", "-1");
+        ok &= Expect("totk.map.ready.poi.0.core_tint", std::to_string(0xFF00BFFFll)) &&   // cleared: blue
+              Expect("totk.map.ready.poi.1.core_tint", std::to_string(0xFFFF8A19ll)) &&   // entered: orange
+              Expect("totk.map.ready.poi.1.border_tint", std::to_string(0xFFFF8A19ll));
+        ok &= Expect("totk.map.ready.poi.0.core", "module:totk:lyt/MapIconDungeon_L_Icon^s");
+        Tap(747, 1008, latest, w, h); Run(150, latest, w, h);   // Map
+        ok &= Save(out + "-shrines-map.png", latest, w, h);
+        ok &= Expect("totk.map.poi.46.kind_shrine", "2") && Expect("totk.map.poi.123.kind_shrine", "2") &&
+              Expect("totk.map.poi.136.kind_shrine", "") && Expect("totk.map.poi.82.kind_shrine", "");
+        // the whole map fits the page (12000 m over 1240 px): 046 at (222, -1085) is drawn at (643, 428)
+        Tap(643, 428, latest, w, h); Run(30, latest, w, h);
+        ok &= Expect("totk.map.inspect", "1") && Expect("totk.map.inspect.status", "Entered");
+        if (Duo::TestValue("totk.map.inspect.name").empty() || Duo::TestValue("totk.map.inspect.name") == "Shrine") {
+            std::fprintf(stderr, "test: FAIL, the card has no shrine name (LocationMsg/Location.msbt)\n");
+            ok = false;
+        }
+        ok &= Save(out + "-shrines-card.png", latest, w, h);
+        Tap(1108, 848, latest, w, h); Run(30, latest, w, h);    // Cancel
+        ok &= Expect("totk.map.inspect", "0");
+        Tap(124, 322, latest, w, h); Run(60, latest, w, h);     // the Sky layer: its shrine (082), not the Surface's
+        ok &= Expect("totk.map.page_layer", "1") && Expect("totk.map.poi.82.kind_shrine", "2");
+        ok &= Save(out + "-shrines-sky.png", latest, w, h);
+        Tap(124, 442, latest, w, h); Run(60, latest, w, h);     // the Depths: no shrines
+        ok &= Expect("totk.map.page_layer", "2");
+        ok &= Save(out + "-shrines-depths.png", latest, w, h);
     }
     if (sc.name == "overlays") {   // the pause-menu band on the Inventory and Map pages (BotW's overlay block)
         Tap(493, 1008, latest, w, h); Run(90, latest, w, h);

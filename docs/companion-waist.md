@@ -28,13 +28,14 @@ Path abbreviations used throughout:
 
 ## Headline
 
-- **62 endpoints** are in the ledger (section 3). Each one merges the per-game rows of section 2 that serve the same
+- **63 endpoints** are in the ledger (section 3). Each one merges the per-game rows of section 2 that serve the same
   purpose.
-  - **46 are common:** 40 that both games have, plus 6 game-agnostic runtime services both can use. 14 of them already
+  - **47 are common:** 41 that both games have, plus 6 game-agnostic runtime services both can use. 14 of them already
     cross the waist or a shared Java class (state words, shell, LED bridge, display).
   - **16 are single-game:** 5 TotK-only and 11 BotW-only.
-  - **19 rows should stay game-specific,** and each says why. That includes 7 common ones whose semantics or mechanism
-    differ: gear, effects, abilities, inventory grids, map marks, game calls and the art pipeline.
+  - **20 rows should stay game-specific,** and each says why. That includes 8 common ones whose semantics or mechanism
+    differ: gear, effects, abilities, inventory grids, map marks, shrines on the maps, game calls and the art
+    pipeline.
 - **Top five by value for effort:**
   1. **L13 `dim`** (S), with L11 `event` (S) under it. One latched "event or cutscene" word, filled from BotW's
      existing `botw.state.dim` and TotK's existing event pointer. It unlocks the LED cutscene hand-off and a TotK
@@ -210,6 +211,7 @@ unchanged (`D/vendor/companions/native/modules/totk_reader/`, byte for byte `R/c
 | E-R01 | status, menu, life, max life | the module's `Publish` (`M/0100F2C0115B6000.cpp`) from the reader's snapshot | `totk.status`, `totk.state.{menu_open,life,max_life}` → `D/duo_state.h` `duo_state_fill_totk` (the TotK adapter) |
 | E-X01 | state words to the app | `D/duo_host.cpp` `LedTap` / `LedCommit` (the running title's table, `duo_state_table`) → `R/duo_port.c` `port_state` | `R/companion_jni.c` `native_state`: the host's sample first; before it, or without the host, `companion_state()` as in 2a (T-X02) |
 | E-X02 | page | the package's own pages (`page_binds` on `totk.status`) | the native page keeps its own, as for BotW |
+| E-R02 | shrines on the map pages (owner, 2026-12-10) | the module's `LoadShrines` / `PublishShrines` (`M/0100F2C0115B6000.cpp`); where: `M/totk_reader/totk_shrines.c` over the player's `Banc/MainField/LocationArea/MainField.locationarea.byml.zs`; state: `M/totk_reader/totk_gamedata.c` `shrine_state` (`DungeonState.DungeonNNN`, full reads, 2 Hz) | `totk.map.poi.*`, `totk.map.ready.poi.*`, `totk.map.inspect.*`: Breath of the Wild's landmark names with `totk.` in front, page content only |
 | E-A01 | item actions | the module's `PublishActions` / `Action` (`M/0100F2C0115B6000.cpp`), through its port-only table `M/totk_native_actions.h`, bound by `D/port_module.cpp` at configure time | `D/duo_port.h` ABI 3 (`item_actions`, `action_state`, `pouch_gen`, `request`, `result`) → `R/duo_port.c` → `R/companion_jni.c` `runtime_companion_item_*` → `R/companion_actions.c` (rules, gate, one request at a time, frame-end calls; the same as T-A*). Without the table (Eden Duo) every action is shown disabled, `notAvailableYet` |
 
 ## 3. Commonality map and ledger
@@ -307,6 +309,7 @@ TotK build compiles nothing in `D/`.
 | L29 | battery / energy | TotK | — | — | — | — | — | — | — | stays (TotK-only resource) |
 | L30 | map type, shrine | BotW | — | — | — | — | — | — | — | stays |
 | L31 | noise, sensor | BotW | — | — | — | — | — | — | — | stays |
+| L63 | shrines on the maps (found, state, place, name) | both | yes on the page (found, entered or activated, completed); no underneath: BotW reads the game's live map records (`M/botw_map_landmarks.h`), TotK GameData `DungeonState` plus the romfs location table | — (renderer content; numbered last, added 2026-12-10) | `totk.map.poi.*` (E-R02) | `botw.map.poi.*`, `botw.map.ready.poi.*`, `botw.map.ui.*` | — | — | — | stays: both pages draw it the same from their own reads |
 
 #### Actions: verbs and the request/result protocol
 

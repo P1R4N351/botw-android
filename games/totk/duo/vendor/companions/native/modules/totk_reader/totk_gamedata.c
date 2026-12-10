@@ -9,7 +9,7 @@
    the committed value sits at a fixed offset of each entry. Names and enum values are MurmurHash3 of the full dotted name
    (companion_hash). The flags were checked by hash against GameData/GameDataList.Product.140 of the 1.4.3 romfs:
    PlayerStatus.Stamina (Float, default 1000), PlayerStatus.IsTired (Bool), DungeonState.Dungeon000..151 (Enum
-   {Hidden, Appear, Open, Enter, Clear}).
+   {Hidden, Appear, Open, Enter, Clear}; each shrine's value goes to shrine_state for the map pages' shrine icons).
 
    Quests (totk_quest_state): each quest's step is the Enum flag Step_<Name> (values NotReady, the quest's step names,
    Complete: 285 of 285 rows of the 1.4.3 catalogue), the quest the player tracks the UInt SelectChallengeHash
@@ -67,6 +67,9 @@ static int manager(Ctx *c, uintptr_t main_base) { return main_base && rd(c, main
 
 int totk_gamedata_read(uintptr_t main_base, companion_read_fn rdf, int with_shrines, TotkGameData *out) {
     memset(out, 0, sizeof *out);
+    memset(out->tower_active, -1, sizeof out->tower_active);
+    memset(out->root_active, -1, sizeof out->root_active);
+    memset(out->temple_visited, -1, sizeof out->temple_visited);
     Ctx c = {.rd = rdf};
     if (!manager(&c, main_base)) return 0;
 
@@ -80,16 +83,41 @@ int totk_gamedata_read(uintptr_t main_base, companion_read_fn rdf, int with_shri
     if (value(&c, T_BOOL, "PlayerStatus.IsTired", &b, 1)) { out->tired_ok = 1; out->tired = b & 1; }
 
     if (!with_shrines) return 1;
-    const uint32_t open = companion_hash("Open"), enter = companion_hash("Enter"), clear = companion_hash("Clear");
+    static const char *const STATES[] = {"Hidden", "Appear", "Open", "Enter", "Clear"};   /* TOTK_SHRINE_* order */
+    uint32_t state_hash[5];
+    for (int k = 0; k < 5; k++) state_hash[k] = companion_hash(STATES[k]);
     int found = 0, cleared = 0, all = 1;
+    memset(out->shrine_state, TOTK_SHRINE_UNKNOWN, sizeof out->shrine_state);
     for (int i = 0; i < TOTK_SHRINES && all; i++) {
         char name[32]; uint32_t h;
         snprintf(name, sizeof name, "DungeonState.Dungeon%03d", i);
         if (!value(&c, T_ENUM, name, &h, 4)) { all = 0; break; }
-        found += h == open || h == enter || h == clear;
-        cleared += h == clear;
+        for (int k = 0; k < 5; k++)
+            if (h == state_hash[k]) out->shrine_state[i] = (uint8_t)k;
+        found += out->shrine_state[i] >= TOTK_SHRINE_OPEN && out->shrine_state[i] <= TOTK_SHRINE_CLEAR;
+        cleared += out->shrine_state[i] == TOTK_SHRINE_CLEAR;
     }
+    if (!all) memset(out->shrine_state, TOTK_SHRINE_UNKNOWN, sizeof out->shrine_state);
     if (all) { out->shrines_ok = 1; out->shrines_found = found; out->shrines_clear = cleared; }
+    /* State is independent for each marker: a missing flag never reveals an unexplored place. */
+    for (int i = 0; i < TOTK_TOWERS; ++i) {
+        char name[48]; uint8_t active;
+        snprintf(name, sizeof name, "IsOpenCannon.Tower%02d", i + 1);
+        if (value(&c, T_BOOL, name, &active, 1)) out->tower_active[i] = (int8_t)(active & 1);
+    }
+    static const char *const temples[TOTK_TEMPLES] = {"LargeDungeonHyruleCastle", "LargeDungeonThunder",
+        "LargeDungeonWater", "LargeDungeonWind", "LargeDungeonFire", "LargeDungeonSoul"};
+    for (int i = 0; i < TOTK_TEMPLES; ++i) {
+        char name[80]; uint8_t visited;
+        snprintf(name, sizeof name, "IsVisitLocation.%s", temples[i]);
+        if (value(&c, T_BOOL, name, &visited, 1)) out->temple_visited[i] = (int8_t)(visited & 1);
+    }
+    const uint32_t open_root = companion_hash("Open");
+    for (int i = 0; i < TOTK_LIGHTROOTS; ++i) {
+        char name[64]; uint32_t state;
+        snprintf(name, sizeof name, "ArrivalPointState.CheckPoint%03d", i);
+        if (value(&c, T_ENUM, name, &state, 4)) out->root_active[i] = (int8_t)(state == open_root);
+    }
     return 1;
 }
 

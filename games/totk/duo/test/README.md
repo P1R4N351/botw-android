@@ -33,7 +33,12 @@ cmake --build /tmp/duo-totk -j4
   `Font/Font.Nin_NX_NVN.bfarc.zs`, `UI/LayoutArchive/Common.Product.140.Nin_NX_NVN.blarc.zs`,
   `Mals/USen.Product.142.sarc.zs`, the map tiles `map_tiles.txt` names and the actor packs of the fixture's items.
 - `scene`: `ready` (default; also taps Inventory, an item and Map), `menu`, `event`, `title`, `sky`, `depths`, `food`,
-  `overlays`, `loading`, `actions`, `actions-off`, `actions-errors`; a sixth argument makes the build id another game version's.
+  `overlays`, `loading`, `actions`, `actions-off`, `actions-errors`, `shrines`; a sixth argument makes the build id another
+  game version's.
+  - `shrines` (also needs `Banc/MainField/LocationArea/MainField.locationarea.byml.zs` and
+    `Pack/Bootup.Nin_NX_NVN.pack.zs` in the folder): the shrines found round Link on the minimap (nearest first, orange
+    until completed, blue after), every found shrine of the layer on the Map page, a tap on one opening its card (its
+    name from the player's text, *Entered*), *Cancel*, the Sky layer's shrine and none in the Depths.
   - `actions`: item actions through a fake runtime (the DuoPort ABI 3 functions, standing in for
     `runtime/companion_actions.c`): the Inventory's Equip on the second weapon, a second tap while it is pending (dropped),
     a material's three actions with the runtime's reason on the disabled one, and the quick picker on the weapon corner

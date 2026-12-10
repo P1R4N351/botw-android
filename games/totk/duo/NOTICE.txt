@@ -10,8 +10,8 @@ assets/duo/, that game's companion package. They come from the Eden Duo project:
       GPL-3.0-or-later (some files GPL-2.0-or-later)
 
   Eden Duo Companions (the title modules and their packages)
-      https://github.com/P1R4N351/eden-duo-companions  branch totk-companion
-                                                      commit f3901bb61fc161b77cd39345d2fa9330a161a706
+      https://github.com/P1R4N351/eden-duo-companions  branch codex/map-markers
+                                                      commit 9a913bcab709a4bbf989a2ad3ebf496aad1430e5
       (a fork of https://github.com/igawa6/eden-duo-companions; that commit is upstream's
       2169928d2f301aa7bb3b13777ca8a94d0e73961d plus the Tears of the Kingdom companion)
       GPL-3.0 (GPL-3.0-or-later per file)
@@ -19,7 +19,8 @@ assets/duo/, that game's companion package. They come from the Eden Duo project:
         Tears of the Kingdom:   native/modules/0100F2C0115B6000.cpp with totk_romfs, wonder_assets and wonder_font,
                                 packages/TearsOfTheKingdom. Its game-state reader, native/modules/totk_reader, is this
                                 app's own MIT reader (games/totk/runtime/companion_snapshot.c and its headers, copied
-                                unchanged) plus MIT files written for the module (game data, the quest catalogue) and
+                                unchanged) plus MIT files written for the module (game data, the quest catalogue, where the
+                                shrines are) and
                                 this app's BYML reader (totk_byml.c); licence: totk_reader/LICENSE.MIT.
 
 Each build's libduo_host.so links one of the two modules (the game's own). It is a work based on the above and is
@@ -44,7 +45,8 @@ of the Wild page's "Area unavailable" label no longer shows, and its minimap is 
 the camera, flag map_rotate, in native/modules/botw_map_view.h, 01007EF00011E000.cpp and the package's manifest.json;
 modified 2026-11-18: the left panel's setting, flag left_mode, and its Champion powers switches, one guarded byte write
 per change, greppable champion_toggle: native/modules/botw_champion_toggle.h (new), botw_ready_panes.h,
-01007EF00011E000.cpp, 01007EF00011E000_actions.h, the package's manifest.json and README.md),
+01007EF00011E000.cpp, 01007EF00011E000_actions.h, the package's manifest.json and README.md;
+modified 2026-12-10: the Map page card's state line shows, widget full_map_206 of the package's manifest.json),
 the port's shim and host code, the rest of the
 app, and its build scripts, which fetch the other third-party sources at pinned commits and name the two prebuilt
 inputs (the Turnip driver: its recipe is games/totk/android/turnip; the shader translator: games/totk/tools/totk_xlate).

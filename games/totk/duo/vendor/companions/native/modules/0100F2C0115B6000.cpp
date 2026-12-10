@@ -27,6 +27,14 @@
 // (RSDB/Challenge, totk_reader/totk_quests.c), each quest's step and the tracked quest from GameData
 // (totk_reader/totk_gamedata.c), the names and objectives from ChallengeMsg/Info_<Name>.msbt. No quest text is shipped.
 //
+// Shrines on the minimap and the Map page (owner, 2026-12-10; the same icons, sizes, colours and tap card as Breath of
+// the Wild's page): every shrine the player has found, at its location marker, on its own layer (Surface or Sky; none
+// in the Depths). Where they are comes from the player's romfs (Banc/MainField/LocationArea/MainField.locationarea,
+// totk_reader/totk_shrines.c), which layer from the game's own rule over that position (totk_layer.h, as Link's), the
+// name from LocationMsg/Location.msbt, the state from GameData DungeonState.DungeonNNN (totk_gamedata.c): found from
+// Open on, as the game's own count; orange until Clear, then blue, as the game's own map icon (PaMapIconDungeon_00's
+// two-frame Color animation). Nothing is shipped.
+//
 // Art and text are decoded from the player's romfs on request (module:totk:<key>, see
 // LoadImage): item icons, layout textures from the Common layout archive, the map tiles, and the
 // game's Rodin font (Super Mario Bros. Wonder's font code, wonder_font.cpp). Every TotK file is a
@@ -60,6 +68,7 @@ extern "C" {
 }
 #include "totk_reader/totk_gamedata.h"
 #include "totk_reader/totk_quests.h"
+#include "totk_reader/totk_shrines.h"
 #include "totk_reader/totk_reader_ro.h"
 #include "totk_native_actions.h"
 #include "totk_layer.h"
@@ -148,6 +157,7 @@ struct Model {
     std::string reason;
     bool pause_menu = false;
     json player = json::object();
+    json map_marks = json::object();   // pins and stamps, retained between full snapshots
     std::array<std::vector<Item>, CatCount> pouch;
     bool have_pouch = false;
     int partition = -1;               // the pouch partition the items are from
@@ -160,6 +170,10 @@ struct Model {
     TotkGameData gamedata{};          // stamina (every read)
     bool shrines_ok = false;          // shrines found (full reads only)
     int shrines_found = 0;
+    std::array<int8_t, TOTK_TOWERS> tower_active{};
+    std::array<int8_t, TOTK_LIGHTROOTS> root_active{};
+    std::array<int8_t, TOTK_TEMPLES> temple_visited{};
+    std::array<u8, TOTK_SHRINES> shrine_state{};   // each shrine's TOTK_SHRINE_* (full reads only; valid with shrines_ok)
 };
 
 int Int(const json& o, const char* key, int fallback = INT32_MIN) {
@@ -378,8 +392,9 @@ public:
     }
     // "totk.act": argument = source * 8 + button (source 0 the Inventory detail, 1 the quick picker); "totk.select":
     // the quick picker's cell; "totk.left": the left pager, +1 / -1 (Quest details only); "totk.sage": a sage's switch
-    // on the Sage powers panel, argument = row * 2 + (1 summon, 0 dismiss). Runs outside the tick (MODULE_GUIDE); false
-    // refuses (the page plays the refused haptic).
+    // on the Sage powers panel, argument = row * 2 + (1 summon, 0 dismiss); "totk.shrine": a shrine icon tapped on the
+    // Map page (argument = its slot, the shrine's number), which opens or closes its card; "totk.shrine_close": the
+    // card's Close. Runs outside the tick (MODULE_GUIDE); false refuses (the page plays the refused haptic).
     EdenDsmodBool Action(std::string_view name, s64 argument);
 
 private:
@@ -464,8 +479,30 @@ private:
     std::uint64_t layer_grids_key = 0;
     std::optional<TotkLayer::Params> layer_romfs;   // MainField.beco from the romfs (text thread; under text_mutex)
     int layer_last = TotkLayer::Ground;
+    bool layer_field = true;   // Link is in the main field (UpdateLayer); the minimap's shrines need it
     bool layer_live_seen = false;
     int layer_logged = -1;
+
+    // Shrines on the map pages: where each one is, its layer and its name, loaded once on the text thread (under
+    // text_mutex) and never replaced afterwards; each one's state comes with the full reads (model.shrine_state)
+    struct Shrine {
+        bool ok = false;
+        float x = 0, y = 0, z = 0;
+        int layer = TotkLayer::Ground;
+        std::string name;
+    };
+    static constexpr int MapPlaces = TOTK_SHRINES + TOTK_TOWERS + TOTK_LIGHTROOTS + TOTK_TEMPLES;
+    using ShrineBook = std::array<Shrine, MapPlaces>;
+    std::shared_ptr<const ShrineBook> shrine_book;
+    std::string shrine_log;   // under text_mutex: what LoadShrines found, logged once by the sample thread
+    std::shared_ptr<const ShrineBook> Shrines() const {
+        std::scoped_lock lock{text_mutex};
+        return shrine_book;
+    }
+    void LoadShrines();
+    void PublishShrines(int follow, int page_layer, bool have, double x, double y);
+    void PublishPlacedMarks(int follow, int page_layer, bool have, double x, double y);
+    std::atomic<int> shrine_selected{-1};   // the Map page's card: the tapped shrine, -1 none (any thread)
 
     // images (asset worker)
     std::mutex image_mutex;
@@ -584,8 +621,6 @@ void Module::LoadText() {
         break;
     }
     LoadQuests();
-    quest_sarc.clear();
-    quest_sarc.shrink_to_fit();
     // The main field's area-height grids, for the map layer while the live ones cannot be read
     if (const auto pack = romfs->Read("Pack/Bootup.Nin_NX_NVN.pack.zs"))
         if (const auto beco = WonderAssets::SarcMember(*pack, "WorldMgr/AreaHeight/MainField.beco")) {
@@ -595,7 +630,85 @@ void Module::LoadText() {
                 layer_romfs = std::move(p);
             }
         }
+    LoadShrines();   // after the grids: a shrine's layer is the game's rule over its position
+    quest_sarc.clear();
+    quest_sarc.shrink_to_fit();
     text_ready = true;
+}
+
+// Where every shrine is (the Shrine rows of MainField.locationarea, totk_reader/totk_shrines.c), the layer the game's
+// CalcMapLayer gives that position over the romfs grids (on 1.4.3: 120 on the Surface, 32 in the Sky, the same split as
+// the LocationMarker instances of Banc/MainField/Sky), and its name (label DungeonNNN of LocationMsg/Location.msbt in
+// the message archive LoadText found). Text thread.
+void Module::LoadShrines() {
+    auto book = std::make_shared<ShrineBook>();
+    TotkShrineMap map{};
+    const auto table = romfs->Read("Banc/MainField/LocationArea/MainField.locationarea.byml.zs");
+    if (!table || totk_shrine_map(table->data(), table->size(), &map) == 0) {
+        std::scoped_lock lock{text_mutex};
+        shrine_log = "TotK shrines: no location table in the romfs; the map pages show no shrines";
+        return;
+    }
+    std::unordered_map<std::string, std::string> labels;
+    if (!quest_sarc.empty())
+        if (const auto msbt = WonderAssets::SarcMember(quest_sarc, "LocationMsg/Location.msbt"))
+            labels = TotkRomfs::ParseMsbt(*msbt);
+    std::optional<TotkLayer::Params> grids;
+    {
+        std::scoped_lock lock{text_mutex};
+        grids = layer_romfs;
+    }
+    int named = 0, sky = 0;
+    for (int i = 0; i < TOTK_SHRINES; ++i) {
+        const TotkShrinePlace& at = map.at[i];
+        if (!at.ok)
+            continue;
+        Shrine& s = (*book)[static_cast<size_t>(i)];
+        s.ok = true;
+        s.x = at.x;
+        s.y = at.y;
+        s.z = at.z;
+        s.layer = grids ? TotkLayer::Calc(*grids, at.x, at.y, at.z) : TotkLayer::Ground;
+        char label[16];
+        std::snprintf(label, sizeof label, "Dungeon%03d", i);
+        if (const auto it = labels.find(label); it != labels.end() && !it->second.empty()) {
+            s.name = it->second;
+            ++named;
+        }
+        sky += s.layer == TotkLayer::Sky;
+    }
+    // Towers and Lightroots use the same location-table format. The data and labels stay on-device.
+    TotkLandmarks landmarks{};
+    const auto depths = romfs->Read("Banc/MinusField/LocationArea/MinusField.locationarea.byml.zs");
+    totk_landmarks(table->data(), table->size(), depths ? depths->data() : nullptr,
+                   depths ? depths->size() : 0, &landmarks);
+    for (int i = 0; i < TOTK_TOWERS + TOTK_LIGHTROOTS; ++i) {
+        const bool tower = i < TOTK_TOWERS;
+        const int n = tower ? i : i - TOTK_TOWERS;
+        const TotkLandmarkPlace& at = tower ? landmarks.towers[n] : landmarks.roots[n];
+        if (!at.ok) continue;
+        Shrine& s = (*book)[static_cast<size_t>(TOTK_SHRINES + i)];
+        s.ok = true; s.x = at.x; s.y = at.y; s.z = at.z;
+        s.layer = tower ? TotkLayer::Ground : TotkLayer::Underground;
+        char label[24];
+        if (tower) std::snprintf(label, sizeof label, "Tower%02d", n + 1);
+        else std::snprintf(label, sizeof label, "CheckPoint%03d", n);
+        if (const auto it = labels.find(label); it != labels.end() && !it->second.empty()) s.name = it->second;
+    }
+    static const char *const temple_names[TOTK_TEMPLES] = {"LargeDungeonHyruleCastle", "LargeDungeonThunder",
+        "LargeDungeonWater", "LargeDungeonWind", "LargeDungeonFire", "LargeDungeonSoul"};
+    for (int i = 0; i < TOTK_TEMPLES; ++i) {
+        const TotkLandmarkPlace& at = landmarks.temples[i];
+        if (!at.ok) continue;
+        Shrine& s = (*book)[static_cast<size_t>(TOTK_SHRINES + TOTK_TOWERS + TOTK_LIGHTROOTS + i)];
+        s.ok = true; s.x = at.x; s.y = at.y; s.z = at.z;
+        s.layer = grids ? TotkLayer::Calc(*grids, at.x, at.y, at.z) : (i >= 4 ? TotkLayer::Underground : TotkLayer::Ground);
+        if (const auto it = labels.find(temple_names[i]); it != labels.end() && !it->second.empty()) s.name = it->second;
+    }
+    std::scoped_lock lock{text_mutex};
+    shrine_log = "TotK shrines: " + std::to_string(map.count) + " placed (" + std::to_string(sky) + " in the Sky), " +
+                 std::to_string(named) + " named" + (grids ? "" : "; no area-height grids: all on the Surface");
+    shrine_book = std::move(book);
 }
 
 // The quest catalogue (RSDB/Challenge.Product.<v>.rstbl.byml.zs, the newest present: 143 on 1.4.3) and each quest's
@@ -721,6 +834,9 @@ void Module::UpdateLayer(uintptr_t main) {
         }
     }
     layer_last = layer;
+    // in the main field, as far as can be told: the live rule read now, or no live read ever (the romfs stands in);
+    // "kept" means the live world is not the main field (a shrine or an interior, whose positions are its own)
+    layer_field = source[0] != 'k';
     static constexpr const char* Names[] = {"Ground", "Sky", "UnderGround"};
     model.player["layer"] = Names[layer];
     const int logged = layer * 4 + (source[0] == 'l' ? 0 : source[0] == 'r' ? 1 : source[0] == 'p' ? 2 : 3);
@@ -756,8 +872,10 @@ void Module::Read(bool full) {
     model.status = Str(root, "status");
     if (model.status != "ready") {
         model.player = json::object();
+        model.map_marks = json::object();
         model.gamedata = {};
         model.shrines_ok = false;
+        model.tower_active.fill(-1); model.root_active.fill(-1); model.temple_visited.fill(-1);
         quests_ok = false;
         if (model.status != "starting") { // keep the pouch across a moment of "starting" only
             model.have_pouch = model.have_sages = false;
@@ -781,8 +899,21 @@ void Module::Read(bool full) {
     // after a "ready" snapshot: the code guard has passed for this main
     totk_gamedata_read(main, GuestRead, full, &model.gamedata);
     if (full) {
+        model.map_marks = root.value("map", json::object());
         model.shrines_ok = model.gamedata.shrines_ok;
         model.shrines_found = model.gamedata.shrines_found;
+        std::copy(std::begin(model.gamedata.shrine_state), std::end(model.gamedata.shrine_state),
+                  model.shrine_state.begin());
+        std::copy(std::begin(model.gamedata.tower_active), std::end(model.gamedata.tower_active), model.tower_active.begin());
+        std::copy(std::begin(model.gamedata.root_active), std::end(model.gamedata.root_active), model.root_active.begin());
+        std::copy(std::begin(model.gamedata.temple_visited), std::end(model.gamedata.temple_visited), model.temple_visited.begin());
+        std::string line;
+        {
+            std::scoped_lock lock{text_mutex};
+            line.swap(shrine_log);
+        }
+        if (!line.empty() && host.log)
+            host.log(host.userdata, EDEN_DSMOD_LOG_INFO, line.c_str());
         ReadQuests(main);
     }
     const json action = root.value("actionState", json::object());
@@ -1318,6 +1449,180 @@ void Module::PublishMap() {
             Text("totk.map.tile." + std::to_string(k), std::string{Prefix} + "map/" + Layers[page_layer] +
                                                            "/" + std::to_string(page_lod) + tail);
         }
+    PublishShrines(follow, page_layer, have, have ? (*pos)[0].get<double>() : 0.0,
+                   have ? -(*pos)[2].get<double>() : 0.0);
+    PublishPlacedMarks(follow, page_layer, have, have ? (*pos)[0].get<double>() : 0.0,
+                       have ? -(*pos)[2].get<double>() : 0.0);
+}
+
+// The shrines the player has found, as Breath of the Wild's page draws its own (botw_map_landmarks.h,
+// botw_map_ready_marks.h, botw_map_ui.h), under the same names with totk. in front:
+//   - the Ready minimap: totk.map.ready.poi.{i}.*, the 24 nearest within the minimap's window (kReadyPoiCap and
+//     kReadyCullRadius), on Link's layer;
+//   - the Map page: totk.map.poi.{i}.* for slot i = the shrine's number, on the page's layer;
+//   - each with .x / .y (map y is north up: -Z), .kind_shrine (2, Breath of the Wild's shrine kind; -1 or absent:
+//     not drawn), the three layers of the game's own icon (.halo, .border, .core) and the tints of the frame and the
+//     core. Tears of the Kingdom's map draws a found shrine orange until it is completed, then blue (both parts at once;
+//     its travel point is registered when the shrine is found), so here frame and core take the completed colour
+//     together; Breath of the Wild's middle state (blue frame: travel gate on, not completed) has no Tears of the
+//     Kingdom counterpart. The colours are Breath of the Wild's.
+//   - the Map page's card: totk.map.inspect (0/1), .name, .status ("Discovered", "Entered", "Completed").
+// Open Lightroots use the Depths layer; activated towers use the Surface; visited temples use their calculated layer.
+// Markers are absent until their location and flag are read, and the minimap suppresses them outside the main field.
+void Module::PublishShrines(int follow, int page_layer, bool have, double px, double py) {
+    constexpr unsigned ReadyCap = 24;                                 // botw_map_ready_marks.h kReadyPoiCap
+    constexpr double ReadyRadius = 450.0 * 1.41421356 + 100.0;        // botw_map.h kReadyCullRadius
+    constexpr s64 Orange = 0xFFFF8A19, Blue = 0xFF00BFFF;            // botw_map_landmarks.h tints
+    static const std::string Halo = std::string{Prefix} + "lyt/Nt_MapDungeonNew_02^w",
+                             Border = std::string{Prefix} + "lyt/MapIconDungeon_L_Frame^s",
+                             Core = std::string{Prefix} + "lyt/MapIconDungeon_L_Icon^s";
+    const auto book = Shrines();
+    const bool valid = bool(book);
+    I64("totk.map.poi.valid", valid);
+    // Only the page that draws them (as Breath of the Wild's module gates its lists on "__page"); both when unknown.
+    // An entry not published this tick is not drawn (the runtime clears the module's values every tick).
+    const char* page = host.get_text ? host.get_text(host.userdata, "__page") : nullptr;
+    const bool on_ready = !page || std::strcmp(page, "ready") == 0, on_map = !page || std::strcmp(page, "map") == 0;
+    const auto found = [&](size_t i) {
+        if (!book || i >= MapPlaces || !(*book)[i].ok) return false;
+        if (i < TOTK_SHRINES) return model.shrines_ok && model.shrine_state[i] >= TOTK_SHRINE_OPEN &&
+                                     model.shrine_state[i] <= TOTK_SHRINE_CLEAR;
+        if (i < TOTK_SHRINES + TOTK_TOWERS) return model.tower_active[i - TOTK_SHRINES] == 1;
+        if (i < TOTK_SHRINES + TOTK_TOWERS + TOTK_LIGHTROOTS)
+            return model.root_active[i - TOTK_SHRINES - TOTK_TOWERS] == 1;
+        return model.temple_visited[i - TOTK_SHRINES - TOTK_TOWERS - TOTK_LIGHTROOTS] == 1;
+    };
+    const auto put = [&](const std::string& p, size_t i) {
+        const Shrine& s = (*book)[i];
+        const bool shrine = i < TOTK_SHRINES;
+        const bool tower = i >= TOTK_SHRINES && i < TOTK_SHRINES + TOTK_TOWERS;
+        const bool temple = i >= TOTK_SHRINES + TOTK_TOWERS + TOTK_LIGHTROOTS;
+        static const char *const temple_icons[TOTK_TEMPLES] = {"MapIconDungeonLargeCastle^s", "MapIconDungeonLarge_L_GeldoIcon^s",
+            "MapIconDungeonLarge_L_ZolaIcon^s", "MapIconDungeonLarge_L_RitoIcon^s", "MapIconDungeonLarge_L_GolonIcon^s",
+            "MapIconDungeonLarge_L_LaumiIcon^s"};
+        const s64 tint = !shrine || model.shrine_state[i] == TOTK_SHRINE_CLEAR ? Blue : Orange;
+        I64(p + ".kind_shrine", 2);
+        I64(p + ".border_tint", tint);
+        I64(p + ".core_tint", tint);
+        Text(p + ".halo", Halo);
+        Text(p + ".border", shrine ? Border : std::string{Prefix} + (tower ? "lyt/MapIconTowerL_00^s" : temple ? "lyt/MapIconDungeon_L_Frame^s" : "lyt/MapIconArrivalPoint_L_FrameL^s"));
+        Text(p + ".core", shrine ? Core : temple ? std::string{Prefix} + "lyt/" + temple_icons[i - TOTK_SHRINES - TOTK_TOWERS - TOTK_LIGHTROOTS] : std::string{Prefix} + (tower ? "lyt/MapIconTowerL_02^s" : "lyt/MapIconArrivalPoint_L_FrameIcon^s"));
+        F64(p + ".x", s.x);
+        F64(p + ".y", -s.z);
+    };
+    // the minimap: nearest first, on Link's layer
+    std::vector<std::pair<double, size_t>> near;
+    for (size_t i = 0; on_ready && have && layer_field && i < MapPlaces; ++i) {
+        if (!found(i) || (*book)[i].layer != follow)
+            continue;
+        const double dx = (*book)[i].x - px, dy = -(*book)[i].z - py, d2 = dx * dx + dy * dy;
+        if (d2 <= ReadyRadius * ReadyRadius)
+            near.emplace_back(d2, i);
+    }
+    const size_t n = std::min<size_t>(ReadyCap, near.size());
+    std::partial_sort(near.begin(), near.begin() + static_cast<std::ptrdiff_t>(n), near.end());
+    for (size_t k = 0; on_ready && k < ReadyCap; ++k) {
+        const std::string p = "totk.map.ready.poi." + std::to_string(k);
+        if (k < n)
+            put(p, near[k].second);
+        else
+            I64(p + ".kind_shrine", -1);
+    }
+    // the Map page: every found shrine of the page's layer, slot = the shrine's number (what a tap reports)
+    const auto shown = [&](size_t i) {
+        return on_map && found(i) && (*book)[i].layer == page_layer;
+    };
+    for (size_t i = 0; on_map && i < MapPlaces; ++i)
+        if (shown(i))
+            put("totk.map.poi." + std::to_string(i), i);
+    // the card of the tapped shrine, while it is still shown
+    int sel = shrine_selected.load();
+    if (sel >= 0 && (sel >= MapPlaces || !shown(static_cast<size_t>(sel)))) {
+        shrine_selected.compare_exchange_strong(sel, -1);
+        sel = -1;
+    }
+    I64("totk.map.inspect", sel >= 0);
+    if (sel >= 0) {
+        const Shrine& s = (*book)[static_cast<size_t>(sel)];
+        const bool shrine = sel < TOTK_SHRINES;
+        const bool tower = sel >= TOTK_SHRINES && sel < TOTK_SHRINES + TOTK_TOWERS;
+        const bool temple = sel >= TOTK_SHRINES + TOTK_TOWERS + TOTK_LIGHTROOTS;
+        const u8 st = shrine ? model.shrine_state[static_cast<size_t>(sel)] : TOTK_SHRINE_UNKNOWN;
+        Text("totk.map.inspect.name", s.name.empty() ? (shrine ? "Shrine" : tower ? "Skyview Tower" : temple ? "Temple" : "Lightroot") : s.name);
+        Text("totk.map.inspect.status", !shrine ? (temple ? "Visited" : "Activated") : st == TOTK_SHRINE_CLEAR ? "Completed" : st == TOTK_SHRINE_ENTER ? "Entered" : "Discovered");
+    } else {
+        Text("totk.map.inspect.name", "");
+        Text("totk.map.inspect.status", "");
+    }
+}
+
+// The snapshot already reads the game's MapPinData and StampData arrays. Read-only: never change the player's map.
+void Module::PublishPlacedMarks(int follow, int page_layer, bool have, double px, double py) {
+    struct Mark { double x, y; int layer; std::string icon; s64 tint; };
+    static const std::array<std::pair<const char*, const char*>, 10> StampIcons{{
+        {"Sword", "MapIconWeapon_72x72^w"}, {"Pot", "MapIconCuisine_72x72^w"},
+        {"Human", "MapIconHuman_72x72^w"}, {"Rhombus", "MapIconSquare_72x72^w"},
+        {"Heart", "MapIconHeart_72x72^w"}, {"Star", "MapIconStar_72x72^w"},
+        {"TreasureBox", "MapIconTreasureBox_72x72^w"}, {"Skull", "MapIconSkull_72x72^w"},
+        {"Leaf", "MapIconLeaf_72x72^w"}, {"Ore", "MapIconOre_72x72^w"}}};
+    static const std::array<std::pair<const char*, s64>, 6> PinColors{{
+        {"Red", 0xFFFF4D4D}, {"Blue", 0xFF51AFFF}, {"Yellow", 0xFFFFDC46},
+        {"Green", 0xFF59DB67}, {"Purple", 0xFFC474FF}, {"LightBlue", 0xFF6EE9ED}}};
+    const char* page = host.get_text ? host.get_text(host.userdata, "__page") : nullptr;
+    const bool ready = !page || !std::strcmp(page, "ready"), full = !page || !std::strcmp(page, "map");
+    const bool valid = model.map_marks.is_object();
+    I64("totk.map.marks.valid", valid);
+    std::optional<TotkLayer::Params> grids;
+    { std::scoped_lock lock{text_mutex}; grids = layer_romfs; }
+    std::vector<Mark> marks;
+    auto list = [&](const char* key, bool pin) {
+        if (!valid) return;
+        const auto it = model.map_marks.find(key);
+        if (it == model.map_marks.end() || !it->is_array()) return;
+        for (const auto& row : *it) {
+            if (!row.is_object() || marks.size() >= 306) continue;
+            const double x = Num(row, "x", NAN), z = Num(row, "z", NAN);
+            if (!std::isfinite(x) || !std::isfinite(z) || std::abs(x) > 6000 || std::abs(z) > 5000) continue;
+            const std::string kind = Str(row, "type");
+            int layer = -1; std::string icon; s64 tint = 0xFFFFF5CC;
+            if (pin) {
+                const double y = Num(row, "y", NAN);
+                if (!grids || !std::isfinite(y) || std::abs(y) > 10000) continue;
+                layer = TotkLayer::Calc(*grids, x, y, z);
+                for (const auto& [name, color] : PinColors) if (kind == name) { tint = color; icon = "MapPinIconSmall0_00^s"; break; }
+            } else {
+                const std::string ly = Str(row, "layer");
+                layer = ly == "Ground" ? TotkLayer::Ground : ly == "Sky" ? TotkLayer::Sky :
+                        ly == "UnderGround" ? TotkLayer::Underground : -1;
+                for (const auto& [name, art] : StampIcons) if (kind == name) { icon = art; break; }
+            }
+            if (layer < 0 || icon.empty()) continue;
+            marks.push_back({x, -z, layer, std::string{Prefix} + "lyt/" + icon, tint});
+        }
+    };
+    list("pins", true); list("stamps", false);
+    const auto put = [&](const std::string& p, const Mark& m) {
+        I64(p + ".kind", 1); F64(p + ".x", m.x); F64(p + ".y", m.y);
+        I64(p + ".tint", m.tint); Text(p + ".icon", m.icon);
+    };
+    if (full) {
+        size_t slot = 0;
+        for (const auto& m : marks) if (m.layer == page_layer) put("totk.map.marks." + std::to_string(slot++), m);
+    }
+    if (ready) {
+        std::vector<std::pair<double, size_t>> near;
+        if (have && layer_field) for (size_t i = 0; i < marks.size(); ++i) {
+            const auto& m = marks[i]; if (m.layer != follow) continue;
+            const double dx = m.x - px, dy = m.y - py, d2 = dx * dx + dy * dy;
+            if (d2 <= 737.0 * 737.0) near.emplace_back(d2, i);
+        }
+        const size_t count = std::min<size_t>(32, near.size());
+        std::partial_sort(near.begin(), near.begin() + static_cast<std::ptrdiff_t>(count), near.end());
+        for (size_t i = 0; i < 32; ++i) {
+            const std::string p = "totk.map.ready.marks." + std::to_string(i);
+            if (i < count) put(p, marks[near[i].second]); else I64(p + ".kind", -1);
+        }
+    }
 }
 
 void Module::PublishInventory() {
@@ -1510,6 +1815,19 @@ void Module::PublishActions(const std::string& prefix, Source src, int cat, cons
 }
 
 EdenDsmodBool Module::Action(std::string_view name, s64 argument) {
+    if (name == "totk.shrine") {   // a shrine icon on the Map page: its card opens, or closes when it is the open one
+        if (argument < 0 || argument >= MapPlaces)
+            return EDEN_DSMOD_FALSE;
+        const int i = static_cast<int>(argument);
+        int was = shrine_selected.load();
+        while (!shrine_selected.compare_exchange_weak(was, was == i ? -1 : i)) {
+        }
+        return EDEN_DSMOD_TRUE;
+    }
+    if (name == "totk.shrine_close") {
+        shrine_selected = -1;
+        return EDEN_DSMOD_TRUE;
+    }
     if (name == "totk.left") {   // Quest details: Main quest, Side quest, Sages (while a sage has joined), cycling
         if ((argument != 1 && argument != -1) || left_powers.load())
             return EDEN_DSMOD_FALSE;

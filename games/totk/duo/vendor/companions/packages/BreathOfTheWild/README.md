@@ -55,6 +55,10 @@ This copy is vendored in BotW Native / TotK Native (`games/totk/duo/vendor/READM
   its HUD icon and does not fire, save, reload and restart keep it off, *Turn all on* restores it, and a change made
   while a power was in use behaves. Then set `Verified`.
 
+- **Map card's state line**: the card a tapped shrine or tower opens on the Map page shows its state under its name
+  (*Discovered*, *Travel gate activated*, *Completed*; *Activated* for a tower), as Tears of the Kingdom's card does.
+  Upstream computes the line and keeps it hidden.
+
 This README sits outside `dualscreen/` on purpose: the packager archives `dualscreen/` as is,
 and excludes source documentation from the portable archive.
 

@@ -21,6 +21,11 @@ Tears of the Kingdom's values. So this script does not draw a page of its own. I
     page, flag map_rotate, opened by holding the minimap; MAP_SETTING): the module then publishes the turn as Breath of
     the Wild's names (totk.map.view.rotation, totk.map.view.heading), so the map, the arrow and the N badge keep
     Breath of the Wild's binds;
+  - the shrines the player has found (owner, 2026-12-10), on the minimap and the Map page: Breath of the Wild's shrine
+    markers (its ReadyHyrule and FullHyrule "native_landmarks" groups, shrine kind only: halo, frame and core at its
+    sizes, opacities and tints) with Tears of the Kingdom's names (SHRINE_MARKERS), and on the Map page Breath of the
+    Wild's card for a tapped landmark (its map page's widgets SHRINE_CARD: name, state, Cancel), on the module's
+    "totk.shrine" / "totk.shrine_close";
   - Breath of the Wild's module actions (quick picker, help, arrow cycling, weapon swap, quests) are dropped; pager and
     card switches become flag actions. The item actions come back as Tears of the Kingdom's own: the Inventory
     detail's action buttons and a quick picker on the three gear corners (QUICK), drawn in Breath of the Wild's style
@@ -50,7 +55,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, '../..'))
 BOTW_DIR = os.path.join(ROOT, 'packages/BreathOfTheWild/dualscreen')
 OUT = os.path.join(ROOT, 'packages/TearsOfTheKingdom/dualscreen/manifest.json')
-VERSION = '0.3.0'
+VERSION = '0.5.0'
 BUILD_143 = '277178B7DBA1B6D4949A84778D4ABC58B31B34F5000000000000000000000000'   # 1.4.3 main's module ID
 FONT = 'ninP_RodinNTLG-B_DH_003_subset:22'   # TotK's Normal_00 face = BotW's page font (Rodin NTLG B), ~30.4 px/em: cap height 22 px
 M = 'module:totk:'
@@ -211,7 +216,7 @@ PUBLISHED = [
     r'totk\.act\.(state|seq|pending|done|refused|failed|reason|line|ready|ready_reason)',
 ]
 # Module actions the pages may name (the module's on_action)
-MODULE_ACTIONS = {'totk.act', 'totk.select', 'totk.left', 'totk.sage'}
+MODULE_ACTIONS = {'totk.act', 'totk.select', 'totk.left', 'totk.sage', 'totk.shrine', 'totk.shrine_close'}
 # Bound by kept widgets, not read yet: these widgets show Breath of the Wild's empty state ('—', '—°', ...)
 UNREAD = {
     'totk.ready.environment.valid': 'temperature (BR dial shows "—°")',
@@ -785,6 +790,84 @@ def quick_picker():
     return w
 
 
+# The shrines (owner, 2026-12-10): Breath of the Wild's landmark markers of its minimap (ReadyHyrule) and Map page
+# (FullHyrule) areas, reusing the shrine marker layers for shrine, tower, Lightroot and temple slots. The
+# module publishes the same fields (0100F2C0115B6000.cpp PublishShrines); the art is the game's own shrine icon.
+SHRINE_MARKERS = {'ReadyHyrule': 'TotkMini', 'FullHyrule': 'TotkFull'}
+SHRINES = 152 + 15 + 152 + 6   # shrine, tower, Lightroot and temple slots
+SHRINE_RENAME = {
+    'botw.map.ready.poi.': 'totk.map.ready.poi.',   # the minimap's 24 nearest
+    'botw.map.ui.poi.': 'totk.map.poi.',            # the Map page's kind (Breath of the Wild's layer filter)
+    'botw.map.poi.': 'totk.map.poi.',               # the Map page's position, art and tints; .valid
+}
+
+
+def shrine_markers(botw, area):
+    out = []
+    for d in botw['map']['areas'][area]['dynamic_markers']:
+        if d.get('group') != 'native_landmarks' or 'kind_tower' in d['kind']:
+            continue
+        if area == 'ReadyHyrule' and 'kind_shrine' not in d['kind']:
+            raise SystemExit('ReadyHyrule landmarks: expected the shrine/tower split')
+        d = copy.deepcopy(d)
+        for k, v in d.items():
+            if isinstance(v, str) and v.startswith('botw.'):
+                for a, b in SHRINE_RENAME.items():
+                    if v.startswith(a):
+                        d[k] = b + v[len(a):]
+                        break
+                else:
+                    raise SystemExit(f'shrine marker {area}: no Tears of the Kingdom name for {v}')
+        if area == 'FullHyrule':
+            d['count'] = SHRINES   # a slot per shrine (Breath of the Wild has 151 landmarks)
+        out.append(d)
+    if len(out) != 3:
+        raise SystemExit(f'{area}: expected three shrine marker layers (halo, frame, core), found {len(out)}')
+    return out
+
+
+def placed_marks(ready):
+    prefix = 'totk.map.ready.marks.' if ready else 'totk.map.marks.'
+    return [{'group': 'player_marks', 'count': 32 if ready else 306,
+             'x': prefix + '{i}.x', 'y': prefix + '{i}.y', 'kind': prefix + '{i}.kind',
+             'hide_when_kind': -1, 'icon_src_bind': prefix + '{i}.icon',
+             'tint_bind': prefix + '{i}.tint', 'size': 48, 'show_bind': 'totk.map.marks.valid'}]
+
+
+# Breath of the Wild's Map page card for a tapped landmark (its map page's widget indices): the input block, the
+# panel, its accent edge, the name, the state line, and the Cancel button (its pressed-state image needs Breath of the
+# Wild's press value and is left out). The Travel button is Breath of the Wild's alone.
+SHRINE_CARD = [199, 200, 201, 202, 203, 274, 276, 277]
+# The state line under the name. Upstream keeps it hidden (need_bind botw.uiux.never, at 596, 822); TotK Native's copy of
+# Breath of the Wild's package shows it here too (its vendor README, "Local changes"), so both cards read the same.
+STATE_LINE = {'rect': [816, 756, 0, 0], 'wrap_width': 384, 'max_lines': 1, 'color': '#C8FFFCC6'}
+
+
+def shrine_card(botw):
+    src = next(p for p in botw['pages'] if p['id'] == 'map')['widgets']
+    out = []
+    for i in SHRINE_CARD:
+        w = rewrite_widget(src[i])
+        w['need_bind'] = 'totk.map.inspect'
+        w.pop('hide_bind', None)
+        if i == 202:
+            w.pop('text_map', None)
+            w.pop('text_bind', None)
+            w['bind_text'] = 'totk.map.inspect.name'
+        if i == 203:
+            if w.get('bind_text') != 'totk.map.ui.inspect.status':
+                raise SystemExit(f'Map widget 203 is not the state line: {w}')
+            w['bind_text'] = 'totk.map.inspect.status'
+            w.update(STATE_LINE)
+        if i == 276:
+            w.pop('text_src')
+            w['text'] = 'Cancel'   # msbt:layout_AppSystemWindow_00#0002 in Breath of the Wild's own text
+        if i == 277:
+            w['on_tap'] = 'shrine_close'
+        out.append(w)
+    return out
+
+
 def map_page(botw):
     w = [rect(0, 0, 1240, 1080, '#FF000D17'),
          {'type': 'map', 'id': 'totk_map', 'area': 'TotkFull', 'rect': [0, 0, 1240, 1080], 'area_label': False,
@@ -792,6 +875,9 @@ def map_page(botw):
           'marker_x_bind': 'totk.map.x', 'marker_y_bind': 'totk.map.y', 'marker_src': lyt('Nt_MapPlayerIconNew_00^s'),
           # Breath of the Wild's full-map marker (its hyrule_map widget): 101 px, yellow
           'marker_size': [101, 101], 'marker_tint': '#FFF5F506', 'marker_rotate_bind': 'totk.map.heading',
+          # a shrine tapped opens its card (Breath of the Wild's hyrule_map: marker taps, 34 px, no deselect on empty)
+          'on_marker_tap': 'shrine_tap', 'marker_tap_groups': ['native_landmarks'], 'marker_hit_px': 34,
+          'empty_tap_deselects': False,
           'overlays': tiles('totk.map.tile')}]
     w.append(label(620, 1032, 'Map unavailable in this area', 6, need_bind='!totk.map.valid'))
     buttons = [('Back', 'page_ready', None), ('Surface', 'map_layer_1', 'totk.map.page_layer_is.0'),
@@ -807,6 +893,7 @@ def map_page(botw):
     w.append({'type': 'label', 'rect': [620, 1032, 460, 0], 'bind_text': 'totk.coords', 'text_scale': 4,
               'color': WHITE, 'align': 'center', 'italic': False, 'slant_deg': 0.0, 'text_role': 'numeral_readout',
               'need_bind': 'totk.map.valid'})
+    w += shrine_card(botw)
     w += overlay_block(botw)
     return {'id': 'map', 'widgets': w}
 
@@ -891,6 +978,8 @@ def actions():
          'card_food': {'kind': 'flag', 'flag': 'card', 'value': 3},
          'card_close': {'kind': 'flag', 'flag': 'card', 'value': 0},
          'map_recenter': {'kind': 'view_reset', 'view': 'totk_map'},
+         'shrine_tap': {'kind': 'module', 'action': 'totk.shrine', 'argument': '$payload'},
+         'shrine_close': {'kind': 'module', 'action': 'totk.shrine_close', 'argument': 0},
          'open_settings': {'kind': 'page', 'page': '@settings', 'transition': 'fade', 'duration_ms': 90,
                            'easing': 'ease_in_out'}}
     for i in range(len(TABS)):
@@ -979,6 +1068,7 @@ def check(m):
             if k.endswith('_bind') or k in ('bind', 'bind_text'):
                 bound.add(v.lstrip('!'))
     collect(m['pages'], visit)
+    collect(m['map'], visit)
     collect(m['derived'], visit)
     collect(m['composites'], visit)
     for name, a in m['actions'].items():
@@ -1031,7 +1121,8 @@ def manifest(botw, keep_log):
                  'own romfs by the native module; the package ships none.',
         'flags': {'card': 0, 'right_pane': 0, 'inv_tab': 0, 'inv_sel': -1, 'map_layer': 0, 'quick': 0},
         'settings': [MAP_SETTING, LEFT_SETTING],
-        'map': {'areas': {'TotkMini': dict(world, clamp_view=False), 'TotkFull': dict(world, clamp_view=True)},
+        'map': {'areas': {'TotkMini': dict(world, clamp_view=False, dynamic_markers=shrine_markers(botw, 'ReadyHyrule') + placed_marks(True)),
+                          'TotkFull': dict(world, clamp_view=True, dynamic_markers=shrine_markers(botw, 'FullHyrule') + placed_marks(False))},
                 'style': {'background': '#FF000D17'}},
         'actions': actions(),
         'haptics': botw['haptics'],

@@ -80,6 +80,8 @@ elseif (DUO_TITLE STREQUAL "0100F2C0115B6000")
         ${MODULES}/totk_layer.cpp ${MODULES}/totk_romfs.cpp ${MODULES}/wonder_assets.cpp ${MODULES}/wonder_font.cpp
         ${MODULES}/totk_reader/companion_snapshot.c ${MODULES}/totk_reader/totk_reader_ro.c
         ${MODULES}/totk_reader/totk_gamedata.c ${MODULES}/totk_reader/totk_byml.c ${MODULES}/totk_reader/totk_quests.c
+        ${MODULES}/totk_reader/totk_shrines.c
+        ${MODULES}/totk_reader/totk_landmarks.c
         ${ZSTD_SOURCES})
     set(DUO_MODULE_INCLUDES ${ZSTD})
     set(DUO_MODULE_FONT 1)

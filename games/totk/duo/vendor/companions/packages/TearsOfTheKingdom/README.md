@@ -2,7 +2,7 @@
 
 Title ID `0100F2C0115B6000`, game version **1.4.3** only (main module ID
 `277178B7DBA1B6D4949A84778D4ABC58B31B34F5`). Reads the game; item actions only in TotK Native (see
-below). Status: **0.3.0, tested in the desktop host harness only; not yet run on a device.**
+below). Status: **0.5.0 under development; the new map markers have not yet been tested in gameplay.**
 
 ## The rule this package follows
 
@@ -18,8 +18,8 @@ own empty state (`—`, `—°`) or is left out (list below).
 - **Ready** (Breath of the Wild's layout):
   - the round minimap from the game's own map tiles (the finer ones), north up (or turning with
     Link, see *The minimap's turn* below), Link's arrow in the middle, on the layer he is on (Surface,
-    Sky, Depths); the green **stamina ring** round it while
-    stamina is not full or Link is out of breath;
+    Sky, Depths), with the **shrines** found nearby (see *Shrines on the maps* below); the green
+    **stamina ring** round it while stamina is not full or Link is out of breath;
   - dials: **Lights of Blessing** (top left), **shrines found** (top right), the sensor (bottom
     left: *Shrine*, *Lightroot* in the Depths), temperature (bottom right: no read yet, `—°`);
   - corner cards: shield, bow, weapon (icon and durability bar: the item's durability over its own
@@ -60,7 +60,54 @@ own empty state (`—`, `—°`) or is left out (list below).
   cutscene dim and the title, loading, unknown and wrong-build covers. The Map page's marker is
   Breath of the Wild's full-map one (101 px, yellow).
 - **Map**: the whole MainField map, pan and zoom, Surface / Sky / Depths or *Follow Link*,
-  *Recenter*, and Link's coordinates (`X -254  Y +120  Z -1102`, spec C48).
+  *Recenter*, Link's coordinates (`X -254  Y +120  Z -1102`, spec C48), and the **shrines** found on
+  the layer shown; a tap on one opens Breath of the Wild's card: its name, its state, *Cancel*.
+
+### Shrines on the maps
+
+Owner, 2026-12-10: both games' second-screen maps show the shrines found and their state. This page
+draws them as Breath of the Wild's draws its own (its minimap's and Map page's landmark markers,
+`tools/totk/gen_manifest.py` `SHRINE_MARKERS`: the same three layers, 58 px, the halo at 12 %, the
+same tints; its Map page card, `SHRINE_CARD`), with Tears of the Kingdom's own icon
+(`MapIconDungeon_L_Frame^s` and `MapIconDungeon_L_Icon^s` of the Common layout, the halo
+`Nt_MapDungeonNew_02^w`, the same name as Breath of the Wild's).
+
+- **Which shrines**: the ones found. A shrine's state is the GameData enum `DungeonState.DungeonNNN`
+  {Hidden, Appear, Open, Enter, Clear}; found means Open, Enter or Clear, as the game counts it (the
+  *shrines found* dial uses the same rule). Appear is a shrine that is in the world but not found yet
+ , so it is not drawn.
+- **Their state**: orange until completed, blue once Clear, the frame and the core together: the
+  game's own map icon has two colours (`PaMapIconDungeon_00`'s *Color* animation: orange, then blue),
+  and a Tears of the Kingdom shrine's travel point is registered when it is found, so Breath of the
+  Wild's middle look (blue frame, orange core: travel gate on, not completed) does not occur here. The
+  card says *Discovered* (Open), *Entered* (Enter) or *Completed* (Clear).
+- **Where**: the Shrine rows of `Banc/MainField/LocationArea/MainField.locationarea.byml.zs`
+  (`LocationName` `.../DungeonNNN...`, `Trans`: the location marker, where the game's own map puts the
+  icon; `native/modules/totk_reader/totk_shrines.c`). The layer is the game's own rule
+  (`totk_layer.h`, the one Link's layer comes from) over that position and the romfs area-height
+  grids: on 1.4.3, 120 on the Surface and 32 in the Sky, the same split as the `LocationMarker`
+  instances of `Banc/MainField/Sky/`. None in the Depths: the Depths map shows no shrines. The name
+  is the label `DungeonNNN` of `LocationMsg/Location.msbt`. Nothing is shipped.
+- **Minimap**: the 24 nearest within its window, on Link's layer, and only while Link is in the main
+  field (inside a shrine the positions are the shrine's own; Breath of the Wild's stop there too).
+- **Map page**: every found shrine of the layer shown; tapping one opens its card (an input block
+  over the page, as Breath of the Wild's), *Cancel* closes it. Breath of the Wild's Map page also has
+  a Travel button and filters (Shrines, Towers, ...); this page has neither.
+
+### Towers, Lightroots and temples
+
+Activated Skyview Towers, opened Lightroots and visited major temples appear on their own map layer,
+on the Map page and (when nearby) the minimap. Their location and name come from the player's RomFS;
+the state comes from `IsOpenCannon.TowerNN`, `ArrivalPointState.CheckPointNNN` (Open), or
+`IsVisitLocation.LargeDungeon...`. Missing flags are treated as unknown, so they do not reveal an
+undiscovered place. Tap a marker for its name and state. Tower locations and their icons use the
+surface layer; Lightroots use the Depths, and temple layers follow the game's area-height rule.
+The Lightroot IDs are sparse: the 120 rows occupy slots in the 000–151 range.
+
+The player's beacons and stamps come from the snapshot's `MapPinData` and `StampData` arrays.
+They appear on the selected layer on the full map and, when nearby, on the minimap. Beacons use
+their saved colours and a layer calculated from their 3-D positions; stamps use the game's icon
+for each saved type and their saved map layer. The page displays them read-only.
 
 ### The right pane's header
 
@@ -143,6 +190,8 @@ is `totk.ready.fuse.*`.
 | `totk.ready.heal.*` | life, max life and the food pouch (`LifeRecover`, effect) |
 | `totk.ready.header.text`, `totk.ready.sensor.*` | the layer (see above) |
 | `totk.map.*`, `totk.mini.tile.N`, `totk.coords` | the player actor, `MapData.CurrentLayer`; `totk.map.view.rotation` / `.view.heading`: the minimap's turn (flag `map_rotate`, see above) |
+| `totk.map.poi.valid`, `totk.map.poi.N.*` (N = the shrine's number), `totk.map.ready.poi.K.*` (the minimap's K nearest) | the shrines found (see *Shrines on the maps*): `.x`, `.y`, `.kind_shrine` (2; -1 or absent: not drawn), `.halo`, `.border`, `.core` (art), `.border_tint`, `.core_tint`. `MainField.locationarea` (`totk_shrines.c`), `DungeonState.DungeonNNN` (`totk_gamedata.c`), the layer rule |
+| `totk.map.inspect`, `.inspect.name`, `.inspect.status` | the Map page's card of the tapped shrine (`totk.shrine`, `totk.shrine_close`); the name from `LocationMsg/Location.msbt` |
 | `totk.fx.spin.N` | the loading spinner's dots, as Breath of the Wild's |
 | `totk.quick.*` | the quick picker: open, title, cells (`.N.icon`, `.equipped`, `.selected`, `.durability_pct`, ...), the selection |
 | `totk.inv.act.*`, `totk.quick.act.*` | the selected item's actions: `.count`, per button `.N.on`, `.enabled`, `.disabled`, `.label`, `.reason`, `.reason_text` |
@@ -184,7 +233,8 @@ Left out (`READY_DROP` in the generator), and why:
   them, so any other build is refused (*unsupported*), and a sample taken while the game tears
   its state down is retaken rather than shown half-changed. `totk_reader/totk_gamedata.c` (MIT)
   reads the stamina and shrine flags with the same table layout, only after the reader has
-  accepted the build. The module writes nothing and calls no game code.
+  accepted the build; `totk_reader/totk_shrines.c` (MIT) reads where the shrines are from the
+  player's romfs. The module writes nothing and calls no game code.
 - **Item actions only in TotK Native.** Equipping, eating and taking out an item means calling the
   game's own pouch functions, which Eden Duo cannot do on Android (no guest calls under NCE). TotK
   Native's app embeds this package with Eden Duo's runtime and gives the module a table
@@ -227,7 +277,7 @@ cmake -S native/modules -B build-native-android -G Ninja -DEDEN_SOURCE_ROOT=/abs
 cmake --build build-native-android --target dsmod-totk
 llvm-strip --strip-all -o totk-android.so build-native-android/0100F2C0115B6000.so
 python3 tools/build_dualscreen_package.py --package packages/TearsOfTheKingdom --output dist \
-  --version 0.3.0 --min-runtime 22 --module android-arm64-v8a=totk-android.so \
+  --version 0.5.0 --min-runtime 22 --module android-arm64-v8a=totk-android.so \
   --build-id 277178B7DBA1B6D4949A84778D4ABC58B31B34F5000000000000000000000000
 ```
 
@@ -242,14 +292,18 @@ Inventory with a selected item; the Map page; the pause-menu band over Inventory
 under it does not leave the page). Item actions with a fake action table standing in for TotK
 Native's (a request reaches it with the tapped item and ends as done; a second tap while one is
 pending is dropped; the quick picker equips from its confirm bar) and without one (every action
-disabled with its reason, nothing requested).
+disabled with its reason, nothing requested). Shrines (0.4.0): the found shrines round Link on the minimap
+with their colours, every found shrine of the layer on the Map page, a tap opening the card with the
+shrine's name and *Entered*, *Cancel* closing it, the Sky layer's shrine, none in the Depths.
 
 ## Not yet
 
 - A device run in Eden Duo (AYN Thor / Retroid Pocket Duo), and the module's Android build for
   this version.
+- Shrines: checking on the device that the icons match the game's own map (found from Open on, the
+  state colours), Breath of the Wild's Map filters and Travel button.
 - Reads: the time of day (then the clock in the header), temperature (dial and clothing card),
-  quests beyond the left pager (a Quest page, quest marks on the disc), map pins and stamps, an area name, the
+  quests beyond the left pager (a Quest page, quest marks on the disc), an area name, the
   nearest shrine or Lightroot (compass card), the in-shrine state, attack and defence numbers,
   a fused material's maximum fuse durability (then the Fuse arc fills), which effect a meal buff's id stands for (the Buffs row shows a
   plain effect mark), a hearty meal's extra hearts.

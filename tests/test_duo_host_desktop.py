@@ -71,7 +71,11 @@ class DuoHostDesktop(unittest.TestCase):
                                                      'answer -3  : "Not done: Not supported on this game build"',
                                                      'answer 0 refused itemMoved: "Not done: The item moved; try again"',
                                                      'answer 0 failed timeout: "Failed: No response from the game"',
-                                                     'request 4: equip weapons/1 Weapon_Sword_002 partition 0 gen 7'])):
+                                                     'request 4: equip weapons/1 Weapon_Sword_002 partition 0 gen 7']),
+                                 # the shrines found (owner, 2026-12-10): read from the romfs folder's location table
+                                 # and message archive, on the minimap and the Map page; a tap opens the card
+                                 ('shrines', ['TotK shrines: 152 placed (32 in the Sky), 152 named',
+                                              "action 'shrine_tap' payload 46", "action 'shrine_close'"])):
                 with self.subTest(scene=scene):
                     run = subprocess.run([str(test), str(PACKAGES), os.environ['TOTK_DUO_TEST_ROMFS'],
                                           os.environ['TOTK_DUO_TEST_MAIN'], str(Path(work) / 'page'), scene],

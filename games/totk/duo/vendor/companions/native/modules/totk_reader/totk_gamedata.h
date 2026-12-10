@@ -1,10 +1,16 @@
 /* totk_gamedata.c: GameData values the Eden Duo page needs beyond companion_snapshot.c (MIT, LICENSE.MIT). */
 #pragma once
 #include "companion.h"
+#include "totk_landmarks.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
 enum { TOTK_SHRINES = 152 };   /* DungeonState.Dungeon000 .. Dungeon151 */
+/* A shrine's DungeonState, in the Enum's order {Hidden, Appear, Open, Enter, Clear} (GameDataList.Product.140). The game
+   counts and maps a shrine as found from Open on: Hidden is a shrine not in the world yet, Appear one that is there but
+   not found. UNKNOWN: not read. */
+enum { TOTK_SHRINE_HIDDEN, TOTK_SHRINE_APPEAR, TOTK_SHRINE_OPEN, TOTK_SHRINE_ENTER, TOTK_SHRINE_CLEAR,
+       TOTK_SHRINE_UNKNOWN = 255 };
 typedef struct {
     int stamina_ok;            /* PlayerStatus.Stamina and PlayerStatus.MaxStamina read */
     float stamina, max_stamina;
@@ -12,11 +18,15 @@ typedef struct {
     int shrines_ok;            /* every DungeonState.DungeonNNN enum read */
     int shrines_found;         /* states Open, Enter or Clear */
     int shrines_clear;         /* state Clear */
+    int8_t tower_active[TOTK_TOWERS];     /* -1 unread, 0 not activated, 1 activated */
+    int8_t temple_visited[TOTK_TEMPLES]; /* -1 unread, 0 unseen, 1 visited */
+    int8_t root_active[TOTK_LIGHTROOTS]; /* -1 unread, 0 not opened, 1 opened */
+    uint8_t shrine_state[TOTK_SHRINES];   /* each shrine's state (TOTK_SHRINE_*), when shrines_ok */
 } TotkGameData;
 /* Reads the values above (memory reads only). Call only after companion_snapshot reported "ready" for this main_base:
    that is the check that main is the 1.4.3 build whose GameDataMgr slot this uses. Returns 0 when the manager is not
    there; fields that could not be read keep their _ok at 0. with_shrines: also read the 152 shrine states (about 450
-   reads; the module does it on its slower full samples). */
+   reads; the module does it on its slower full samples), and each one's state (shrine_state). */
 int totk_gamedata_read(uintptr_t main_base, companion_read_fn rd, int with_shrines, TotkGameData *out);
 
 /* SelectChallengeHash: companion_hash of the tracked quest's name, 0 when none (UInt). */
