@@ -305,3 +305,12 @@ end as before; in Eden Duo the same buttons show disabled (*Item actions need th
 | C78 | Accessibility descriptions in the Duo host for both | Yes, in the host, once |
 | §2 | Hearts on neither page | Neither (section 2) |
 | C10, C12 | Stamina wheels and battery cells leave the main page | Yes: the HUD shows them, and BotW's dial slots carry shrines and temperature |
+
+## Map content update (December 2026)
+
+The TotK companion now displays discovered shrines, activated towers, opened
+Lightroots, visited major temples, and existing player beacons and stamps. These
+are read-only map overlays. BotW already has tower and player-marker readers;
+the two games continue to use their own discovery data. See
+[the TotK main page](companion-totk-main-page.md#map-markers-december-2026)
+for the TotK rules and remaining live-game verification.

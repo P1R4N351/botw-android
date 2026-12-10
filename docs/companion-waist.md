@@ -391,3 +391,12 @@ the same commit, and the drift test enforces that.
 - W1 needs nothing else, and both LED requests need only W1. W2 needs a device.
 - W3 comes before W4 so the BotW action adapter has save-busy and pause.
 - BotW items in L33–L35 and L38–L39 are blocked on the load plan and mailbox, not on the waist.
+
+## Map content update (December 2026)
+
+TotK's live map content now includes discovered shrine states, activated towers,
+opened Lightroots, visited major temples, and existing player beacons and stamps.
+These are display data, not new action verbs; marker placement and editing remain
+in the game. See [the TotK main page](companion-totk-main-page.md#map-markers-december-2026)
+for the visibility rules and display limits. BotW already reads towers and player
+markers through its own companion.

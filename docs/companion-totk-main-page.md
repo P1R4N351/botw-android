@@ -98,3 +98,23 @@ nothing showed that the pause menu was open.
   - current stamina, which waits for ledger L09/W2;
   - time of day;
   - an area name.
+
+## Map markers (December 2026)
+
+The full map and minimap show discovered shrines, activated Skyview Towers,
+opened Lightroots, and visited major temples. Shrine colour distinguishes
+opened or entered shrines from cleared ones. Tower and Lightroot markers
+indicate activation or opening; temple markers indicate a visit, not completion.
+The map also displays the player's existing beacons and stamps, in their proper
+map layers. The view is read-only: it does not place, remove, or edit markers.
+
+Landmark positions and icons come from the player's game data, while discovery
+and marker state comes from the live game snapshot. When the area-height data
+needed to determine a beacon's layer is unavailable, the beacon is omitted
+rather than assigned a guessed layer. The full map can display up to 306
+combined markers; the minimap selects nearby markers, including up to 32 player
+markers within 737 metres and the nearest 24 landmarks.
+
+The Thor installation has been checked for save and mod availability. Marker
+appearance and placement still need a live gameplay check. The earlier on-device
+limit above describes the state when this page was originally written.
